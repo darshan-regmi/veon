@@ -2,21 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { db, storage } from "@/lib/firebase";
+import { uploadImage } from "@/lib/storage";
+import { addApp } from "@/lib/firestore";
+import { getLatestRelease } from "@/lib/github";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import {
   Select,
@@ -25,8 +18,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { ArrowLeft, Upload, Loader2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Upload,
+  Loader2,
+  Github,
+  RefreshCw,
+  X,
+  ImageIcon,
+} from "lucide-react";
 import Link from "next/link";
 
 const APP_CATEGORIES = [
@@ -42,82 +42,165 @@ const APP_CATEGORIES = [
   "lifestyle",
 ];
 
+function toSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .trim();
+}
+
 export default function AddAppPage() {
   const router = useRouter();
-  const [formData, setFormData] = useState({
+  const [form, setForm] = useState({
     name: "",
-    developer: "",
-    price: "",
+    slug: "",
+    developer: "Darshan Regmi",
     description: "",
     category: "",
-    apkUrl: "",
-    isFree: true,
+    version: "1.0.0",
+    releaseDate: new Date().toISOString().split("T")[0],
+    downloadUrl: "",
+    features: "",
+    changelogText: "",
     featured: false,
-    rating: 4.5,
-    downloads: 0,
+    githubRepo: "",
   });
   const [iconFile, setIconFile] = useState<File | null>(null);
+  const [iconPreview, setIconPreview] = useState("");
+  const [screenshotFiles, setScreenshotFiles] = useState<File[]>([]);
+  const [screenshotPreviews, setScreenshotPreviews] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [progress, setProgress] = useState("");
 
-  const handleInputChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
-  ) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+  const set = (field: string, value: string | boolean) =>
+    setForm((prev) => ({ ...prev, [field]: value }));
+
+  const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const name = e.target.value;
+    setForm((prev) => ({
+      ...prev,
+      name,
+      slug: prev.slug === toSlug(prev.name) ? toSlug(name) : prev.slug,
+    }));
   };
 
-  const uploadFileToStorage = async (
-    file: File,
-    path: string
-  ): Promise<string> => {
-    const storageRef = ref(storage, path);
-    await uploadBytes(storageRef, file);
-    const downloadURL = await getDownloadURL(storageRef);
-    return downloadURL;
+  const handleIconChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIconFile(file);
+    setIconPreview(URL.createObjectURL(file));
   };
+
+  const handleScreenshotsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
+    setScreenshotFiles((prev) => [...prev, ...files]);
+    setScreenshotPreviews((prev) => [
+      ...prev,
+      ...files.map((f) => URL.createObjectURL(f)),
+    ]);
+    e.target.value = "";
+  };
+
+  const removeScreenshot = (index: number) => {
+    setScreenshotFiles((prev) => prev.filter((_, i) => i !== index));
+    setScreenshotPreviews((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const syncFromGitHub = async () => {
+    if (!form.githubRepo.trim()) return;
+    setSyncing(true);
+    try {
+      const release = await getLatestRelease(form.githubRepo.trim());
+      if (!release) {
+        alert("No releases found. Check the repo format: owner/repo");
+        return;
+      }
+      setForm((prev) => ({
+        ...prev,
+        version: release.version,
+        releaseDate: release.releaseDate,
+        downloadUrl: release.downloadUrl || prev.downloadUrl,
+        changelogText: release.changelog || prev.changelogText,
+      }));
+    } catch {
+      alert("Failed to fetch GitHub release.");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const uploadFile = (file: File, path: string): Promise<string> =>
+    uploadImage(file, path);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    setUploadProgress("Starting upload...");
 
     try {
-      // Default icon if none provided
-      let iconUrl =
-        "https://images.pexels.com/photos/1323712/pexels-photo-1323712.jpeg";
+      const tempId = `${Date.now()}`;
 
-      // Upload app icon (optional to save storage)
+      let iconUrl = "";
       if (iconFile) {
-        setUploadProgress("Uploading app icon...");
-        const fileName = `icons/${Date.now()}_${iconFile.name}`;
-        iconUrl = await uploadFileToStorage(iconFile, fileName);
+        setProgress("Uploading icon...");
+        iconUrl = await uploadFile(
+          iconFile,
+          `apps/${tempId}/icon_${iconFile.name}`
+        );
       }
 
-      setUploadProgress("Creating app entry...");
+      let screenshotUrls: string[] = [];
+      if (screenshotFiles.length > 0) {
+        screenshotUrls = await Promise.all(
+          screenshotFiles.map((file, i) => {
+            setProgress(
+              `Uploading screenshots (${i + 1}/${screenshotFiles.length})...`
+            );
+            return uploadFile(
+              file,
+              `apps/${tempId}/screenshots/${i}_${file.name}`
+            );
+          })
+        );
+      }
 
-      // Create app document in Firestore
-      const appData = {
-        name: formData.name,
-        developer: formData.developer,
-        price: formData.isFree ? 0 : parseFloat(formData.price),
-        isFree: formData.isFree,
-        description: formData.description,
-        category: formData.category,
+      setProgress("Saving to Firestore...");
+
+      const features = form.features
+        .split("\n")
+        .map((f) => f.trim())
+        .filter(Boolean);
+
+      const slug = form.slug || toSlug(form.name);
+
+      await addApp({
+        name: form.name,
+        slug,
+        developer: form.developer,
+        description: form.description,
+        category: form.category,
+        version: form.version,
+        releaseDate: form.releaseDate,
+        downloadUrl: form.downloadUrl,
         icon: iconUrl,
-        apkUrl: formData.apkUrl,
-        featured: formData.featured,
-        rating: formData.rating,
-        downloads: formData.downloads,
-        createdAt: serverTimestamp(),
-      };
+        screenshots: screenshotUrls,
+        features,
+        changelog: form.changelogText
+          ? { [form.version]: form.changelogText }
+          : {},
+        featured: form.featured,
+        downloads: 0,
+        isFree: true,
+        price: 0,
+        ...(form.githubRepo && { githubRepo: form.githubRepo }),
+      });
 
-      await addDoc(collection(db, "apps"), appData);
-
-      setUploadProgress("Success!");
       router.push("/admin");
     } catch (error) {
-      console.error("Error adding app:", error);
+      console.error(error);
       alert(
         `Failed to add app: ${
           error instanceof Error ? error.message : "Please try again."
@@ -125,274 +208,356 @@ export default function AddAppPage() {
       );
     } finally {
       setLoading(false);
-      setUploadProgress("");
+      setProgress("");
     }
   };
 
   return (
     <ProtectedRoute requireAdmin>
+      <div className="min-h-screen" style={{ backgroundColor: "#f5f5f7" }}>
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-6">
           <Link
             href="/admin"
-            className="flex items-center space-x-2 text-gray-600 hover:text-gray-900"
+            className="inline-flex items-center gap-2 transition-colors"
+            style={{ fontSize: 14, color: "#0066cc" }}
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Back to Admin</span>
+            Back to Admin
           </Link>
         </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Add New App</CardTitle>
-            <CardDescription>
-              Add a new application to your store
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+        <div
+          className="p-8"
+          style={{ borderRadius: 18, border: "1px solid #e0e0e0", backgroundColor: "#ffffff" }}
+        >
+          <h1
+            className="text-[#1d1d1f] mb-1"
+            style={{
+              fontFamily: '"SF Pro Display", system-ui, -apple-system, sans-serif',
+              fontSize: 24,
+              fontWeight: 600,
+              letterSpacing: 0,
+            }}
+          >
+            Add New App
+          </h1>
+          <p className="text-[#7a7a7a] mb-6" style={{ fontSize: 14 }}>
+            Add a new application to your store
+          </p>
+          <div>
             <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
+              {/* GitHub sync */}
+              <div className="p-4 space-y-3" style={{ border: "1px solid #e0e0e0", borderRadius: 11, backgroundColor: "#f5f5f7" }}>
+                <Label className="flex items-center gap-2 text-sm font-semibold">
+                  <Github className="w-4 h-4" />
+                  GitHub Integration (Optional)
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="owner/repo  (e.g. darshan-regmi/veil)"
+                    value={form.githubRepo}
+                    onChange={(e) => set("githubRepo", e.target.value)}
+                    disabled={loading}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={syncFromGitHub}
+                    disabled={syncing || !form.githubRepo || loading}
+                    className="shrink-0"
+                  >
+                    {syncing ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-4 h-4" />
+                    )}
+                    Sync
+                  </Button>
+                </div>
+                <p className="text-xs text-[#7a7a7a]">
+                  Auto-fills version, release date, download URL, and changelog
+                  from the latest GitHub release.
+                </p>
+              </div>
+
+              {/* Name & Slug */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
                   <Label htmlFor="name">App Name *</Label>
                   <Input
                     id="name"
-                    name="name"
-                    type="text"
                     required
-                    value={formData.name}
-                    onChange={handleInputChange}
-                    placeholder="Enter app name"
+                    value={form.name}
+                    onChange={handleNameChange}
+                    placeholder="Veil Poetry App"
                     disabled={loading}
                   />
                 </div>
-
-                <div>
-                  <Label htmlFor="developer">Developer *</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="slug">Slug *</Label>
                   <Input
-                    id="developer"
-                    name="developer"
-                    type="text"
+                    id="slug"
                     required
-                    value={formData.developer}
-                    onChange={handleInputChange}
-                    placeholder="Enter developer name"
+                    value={form.slug}
+                    onChange={(e) => set("slug", e.target.value)}
+                    placeholder="veil-poetry-app"
                     disabled={loading}
                   />
+                  <p className="text-xs text-[#7a7a7a]">
+                    URL: /apps/{form.slug || "…"}
+                  </p>
                 </div>
               </div>
 
-              <div>
-                <Label htmlFor="category">Category *</Label>
+              {/* Developer */}
+              <div className="space-y-1.5">
+                <Label htmlFor="developer">Developer</Label>
+                <Input
+                  id="developer"
+                  value={form.developer}
+                  onChange={(e) => set("developer", e.target.value)}
+                  placeholder="Darshan Regmi"
+                  disabled={loading}
+                />
+              </div>
+
+              {/* Category */}
+              <div className="space-y-1.5">
+                <Label>Category *</Label>
                 <Select
-                  value={formData.category}
-                  onValueChange={(value) =>
-                    setFormData((prev) => ({ ...prev, category: value }))
-                  }
+                  value={form.category}
+                  onValueChange={(v) => set("category", v)}
                   disabled={loading}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Select a category" />
                   </SelectTrigger>
                   <SelectContent>
-                    {APP_CATEGORIES.map((category) => (
-                      <SelectItem key={category} value={category}>
-                        {category.charAt(0).toUpperCase() + category.slice(1)}
+                    {APP_CATEGORIES.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {cat.charAt(0).toUpperCase() + cat.slice(1)}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
 
-              <div>
+              {/* Description */}
+              <div className="space-y-1.5">
                 <Label htmlFor="description">Description *</Label>
                 <Textarea
                   id="description"
-                  name="description"
                   required
-                  value={formData.description}
-                  onChange={handleInputChange}
-                  placeholder="Enter app description"
-                  className="min-h-32"
+                  value={form.description}
+                  onChange={(e) => set("description", e.target.value)}
+                  placeholder="A minimal poetry reading app with curated verses and dark mode…"
+                  className="min-h-[100px]"
                   disabled={loading}
                 />
               </div>
 
-              {/* Free or Paid Section */}
-              <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
-                <Label>App Type *</Label>
-                <RadioGroup
-                  value={formData.isFree ? "free" : "paid"}
-                  onValueChange={(value) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      isFree: value === "free",
-                    }))
-                  }
-                  disabled={loading}
-                >
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="free" id="free" />
-                    <Label
-                      htmlFor="free"
-                      className="font-normal cursor-pointer"
-                    >
-                      Free App
-                    </Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="paid" id="paid" />
-                    <Label
-                      htmlFor="paid"
-                      className="font-normal cursor-pointer"
-                    >
-                      Paid App
-                    </Label>
-                  </div>
-                </RadioGroup>
-
-                {!formData.isFree && (
-                  <div className="mt-4">
-                    <Label htmlFor="price">Price ($) *</Label>
-                    <Input
-                      id="price"
-                      name="price"
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      required={!formData.isFree}
-                      value={formData.price}
-                      onChange={handleInputChange}
-                      placeholder="0.00"
-                      disabled={loading}
-                    />
-                  </div>
-                )}
+              {/* Version & Release Date */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="version">Version *</Label>
+                  <Input
+                    id="version"
+                    required
+                    value={form.version}
+                    onChange={(e) => set("version", e.target.value)}
+                    placeholder="1.0.0"
+                    disabled={loading}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="releaseDate">Release Date *</Label>
+                  <Input
+                    id="releaseDate"
+                    type="date"
+                    required
+                    value={form.releaseDate}
+                    onChange={(e) => set("releaseDate", e.target.value)}
+                    disabled={loading}
+                  />
+                </div>
               </div>
 
-              {/* APK URL Section */}
-              <div>
-                <Label htmlFor="apkUrl">APK Download URL *</Label>
+              {/* Download URL */}
+              <div className="space-y-1.5">
+                <Label htmlFor="downloadUrl">APK Download URL *</Label>
                 <Input
-                  id="apkUrl"
-                  name="apkUrl"
+                  id="downloadUrl"
                   type="url"
                   required
-                  value={formData.apkUrl}
-                  onChange={handleInputChange}
-                  placeholder="https://example.com/your-app.apk"
+                  value={form.downloadUrl}
+                  onChange={(e) => set("downloadUrl", e.target.value)}
+                  placeholder="https://github.com/owner/repo/releases/download/v1.0.0/app.apk"
                   disabled={loading}
                 />
-                <p className="text-sm text-gray-600 mt-1">
-                  Provide a direct URL to the APK file. You can host it on
-                  GitHub Releases, Google Drive, Dropbox, or any CDN.
-                  <br />
-                  <span className="text-amber-600 font-medium">💡 Tip:</span> To
-                  save Firebase storage, host your APK externally (e.g., GitHub
-                  Releases is free).
+                <p className="text-xs text-[#7a7a7a]">
+                  Host on GitHub Releases for free unlimited storage.
                 </p>
               </div>
 
-              {/* App Icon - Optional to save storage */}
-              <div>
-                <Label htmlFor="icon">App Icon (Optional)</Label>
-                <div className="mt-2">
-                  <Input
-                    id="icon"
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => setIconFile(e.target.files?.[0] || null)}
-                    disabled={loading}
-                  />
-                  <p className="text-sm text-gray-600 mt-1">
-                    Upload an icon (recommended: 512x512px). If not provided, a
-                    default icon will be used.
-                    <br />
-                    <span className="text-amber-600 font-medium">
-                      💡 Tip:
-                    </span>{" "}
-                    To save storage, you can also paste an image URL in the icon
-                    field after creation.
-                  </p>
+              {/* App Icon */}
+              <div className="space-y-1.5">
+                <Label htmlFor="icon">App Icon</Label>
+                <div className="flex items-start gap-4">
+                  {iconPreview ? (
+                    <div className="w-20 h-20 rounded-2xl overflow-hidden shrink-0" style={{ border: "1px solid #e0e0e0" }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={iconPreview} alt="Icon preview" className="object-cover w-full h-full" />
+                    </div>
+                  ) : (
+                    <div className="w-20 h-20 rounded-2xl border-2 border-dashed flex items-center justify-center shrink-0" style={{ borderColor: "#e0e0e0", backgroundColor: "#f5f5f7" }}>
+                      <ImageIcon className="w-8 h-8 text-[#cccccc]" />
+                    </div>
+                  )}
+                  <div className="flex-1">
+                    <Input
+                      id="icon"
+                      type="file"
+                      accept="image/*"
+                      onChange={handleIconChange}
+                      disabled={loading}
+                    />
+                    <p className="text-xs text-stone-400 mt-1.5">
+                      Recommended: 512×512px PNG · Uploaded to Firebase Storage
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <Label htmlFor="rating">Initial Rating</Label>
-                  <Input
-                    id="rating"
-                    name="rating"
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="5"
-                    value={formData.rating}
-                    onChange={handleInputChange}
-                    disabled={loading}
-                  />
-                </div>
-
-                <div>
-                  <Label htmlFor="downloads">Initial Downloads</Label>
-                  <Input
-                    id="downloads"
-                    name="downloads"
-                    type="number"
-                    min="0"
-                    value={formData.downloads}
-                    onChange={handleInputChange}
-                    disabled={loading}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center space-x-2">
-                <Switch
-                  id="featured"
-                  checked={formData.featured}
-                  onCheckedChange={(checked) =>
-                    setFormData((prev) => ({ ...prev, featured: checked }))
-                  }
+              {/* Screenshots */}
+              <div className="space-y-1.5">
+                <Label>Screenshots</Label>
+                {screenshotPreviews.length > 0 && (
+                  <div className="flex gap-2 flex-wrap mb-3">
+                    {screenshotPreviews.map((src, i) => (
+                      <div
+                        key={i}
+                        className="relative w-14 h-24 rounded-lg overflow-hidden group"
+                        style={{ border: "1px solid #e0e0e0" }}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={src} alt={`Screenshot ${i + 1}`} className="object-cover w-full h-full" />
+                        <button
+                          type="button"
+                          onClick={() => removeScreenshot(i)}
+                          className="absolute top-0.5 right-0.5 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <X className="w-3 h-3 text-white" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <Input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleScreenshotsChange}
                   disabled={loading}
                 />
-                <Label htmlFor="featured">Feature this app on homepage</Label>
+                <p className="text-xs text-[#7a7a7a]">
+                  Select multiple screenshots (portrait format recommended).
+                </p>
               </div>
 
-              {uploadProgress && (
-                <div className="bg-blue-50 text-blue-700 p-3 rounded-lg flex items-center space-x-2">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{uploadProgress}</span>
+              {/* Features */}
+              <div className="space-y-1.5">
+                <Label htmlFor="features">Features</Label>
+                <Textarea
+                  id="features"
+                  value={form.features}
+                  onChange={(e) => set("features", e.target.value)}
+                  placeholder={
+                    "Minimal, distraction-free interface\nDark mode optimized\nOffline reading support\nCurated poetry collection"
+                  }
+                  className="min-h-[120px] font-mono text-sm"
+                  disabled={loading}
+                />
+                <p className="text-xs text-[#7a7a7a]">One feature per line.</p>
+              </div>
+
+              {/* Changelog */}
+              <div className="space-y-1.5">
+                <Label htmlFor="changelog">
+                  Changelog for v{form.version || "…"}
+                </Label>
+                <Textarea
+                  id="changelog"
+                  value={form.changelogText}
+                  onChange={(e) => set("changelogText", e.target.value)}
+                  placeholder={
+                    "Initial release\n• Minimal poetry reading interface\n• Dark mode support\n• Curated verse collection"
+                  }
+                  className="min-h-[100px]"
+                  disabled={loading}
+                />
+              </div>
+
+              {/* Featured toggle */}
+              <div className="flex items-center gap-3">
+                <Switch
+                  id="featured"
+                  checked={form.featured}
+                  onCheckedChange={(v) => set("featured", v)}
+                  disabled={loading}
+                  className="data-[state=checked]:bg-[#0066cc] data-[state=unchecked]:bg-[#d1d1d6]"
+                />
+                <Label htmlFor="featured" className="cursor-pointer">
+                  Feature this app on the homepage
+                </Label>
+              </div>
+
+              {/* Progress */}
+              {progress && (
+                <div
+                  className="flex items-center gap-2 text-sm"
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: 11,
+                    backgroundColor: "rgba(0,102,204,0.06)",
+                    border: "1px solid rgba(0,102,204,0.2)",
+                    color: "#0066cc",
+                  }}
+                >
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  {progress}
                 </div>
               )}
 
-              <div className="flex gap-4">
+              {/* Actions */}
+              <div className="flex gap-3 pt-2">
                 <Button
                   type="submit"
                   disabled={loading}
-                  className="flex items-center space-x-2"
+                  className="bg-[#0066cc] hover:bg-[#0071e3] text-white rounded-full"
                 >
                   {loading ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Adding...</span>
+                      <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                      Adding…
                     </>
                   ) : (
                     <>
-                      <Upload className="w-4 h-4" />
-                      <span>Add App</span>
+                      <Upload className="w-4 h-4 mr-2" />
+                      Add App
                     </>
                   )}
                 </Button>
-
                 <Link href="/admin">
-                  <Button type="button" variant="outline" disabled={loading}>
+                  <Button type="button" variant="outline" disabled={loading} className="rounded-full">
                     Cancel
                   </Button>
                 </Link>
               </div>
             </form>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
+      </div>
       </div>
     </ProtectedRoute>
   );
