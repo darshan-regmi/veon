@@ -37,9 +37,9 @@ git branch -f main origin/main
 Node.js 20+, npm, a Firebase project and a Supabase project.
 
 ```bash
-npm install
+pnpm install
 # create .env.local with the NEXT_PUBLIC_* values (see README → Environment Variables)
-npm run dev
+pnpm run dev
 ```
 
 ## Checks
@@ -47,8 +47,8 @@ npm run dev
 Run these before opening a PR:
 
 ```bash
-npm run lint
-npm run build
+pnpm run lint
+pnpm run build
 ```
 
 ## Commit style
