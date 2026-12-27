@@ -127,7 +127,7 @@ cd veon
 ### 2. Install dependencies
 
 ```bash
-npm install
+pnpm install
 ```
 
 ### 3. Configure environment variables
@@ -191,7 +191,7 @@ CREATE POLICY "Allow deletes"   ON storage.objects FOR DELETE USING (bucket_id =
 ### 6. Run the development server
 
 ```bash
-npm run dev
+pnpm run dev
 ```
 
 Visit `http://localhost:3000`
@@ -311,7 +311,7 @@ The index is: **Collection** `apps` → **Fields** `featured ASC, createdAt DESC
 2. **Cloudflare Pages** → Connect GitHub repo
 3. Build settings:
    - Framework: **Next.js**
-   - Build command: `npm run build`
+   - Build command: `pnpm run build`
    - Build output: `.next`
 4. **Environment variables** → add all variables from `.env.local`
 
@@ -320,10 +320,10 @@ The index is: **Collection** `apps` → **Fields** `featured ASC, createdAt DESC
 ## Development Commands
 
 ```bash
-npm run dev      # Start development server
-npm run build    # Build for production
-npm run start    # Start production server
-npm run lint     # Run ESLint
+pnpm run dev      # Start development server
+pnpm run build    # Build for production
+pnpm run start    # Start production server
+pnpm run lint     # Run ESLint
 ```
 
 ---
