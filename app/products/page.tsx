@@ -1,6 +1,5 @@
 import { permanentRedirect } from "next/navigation";
 
-export const runtime = "edge";
 
 /**
  * /products was a standalone page with hardcoded placeholder data. Nothing
