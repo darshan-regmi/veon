@@ -5,7 +5,6 @@ import { SITE_URL } from "@/lib/site";
 // Regenerate hourly rather than freezing the URL list at build time, so a
 // newly published app or book is discoverable without a redeploy.
 export const revalidate = 3600;
-export const runtime = "edge";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // No `lastModified` on the static routes: stamping them with `new Date()` on
