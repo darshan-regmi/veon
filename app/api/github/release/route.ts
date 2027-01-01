@@ -1,8 +1,12 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin-auth";
 import { isAllowedRepo } from "@/lib/release-repo";
 
 export async function GET(request: NextRequest) {
+  const refused = await requireAdmin(request);
+  if (refused) return refused;
+
   const repo = request.nextUrl.searchParams.get("repo");
 
   if (!repo || !isAllowedRepo(repo)) {

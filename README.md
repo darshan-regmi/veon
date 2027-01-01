@@ -182,6 +182,10 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY
 NEXT_PUBLIC_SUPABASE_URL=https://xxxxxxxxxxxx.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
+# Server only. Signs admin uploads; never prefix with NEXT_PUBLIC_.
+# In production, set it as a secret on the Worker.
+SUPABASE_SERVICE_ROLE_KEY=...
+
 # ─── GitHub (Private repo support) ────────────────────────────────────────────
 # Fine-grained PAT with Contents: Read-only on your app repos
 GITHUB_TOKEN=github_pat_...

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test test/release-repo.test.mjs",
+    "test": "node --test test/release-repo.test.mjs test/admin-routes.test.mjs",
     "test:rules": "firebase emulators:exec --only firestore --project demo-veon \"node --test test/firestore.rules.test.mjs\"",
     "cf:build": "opennextjs-cloudflare build",
     "cf:deploy": "opennextjs-cloudflare deploy",
