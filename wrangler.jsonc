@@ -55,5 +55,9 @@
   ],
   "observability": {
     "enabled": true
-  }
+  },
+  // `wrangler preview` requires this block. Bindings are not inherited, so it is
+  // left empty on purpose: previews get no production KV, D1 or service binding
+  // (and run without the ISR cache) and no server secrets.
+  "previews": {}
 }
