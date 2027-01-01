@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Visitors, signed in or not, may only add one to the download counter.
+    function isDownloadCount() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloads']) &&
+        request.resource.data.downloads == resource.data.get('downloads', 0) + 1;
+    }
+
+    match /users/{userId} {
+      allow get: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      // The app creates this once at sign-up and never updates it.
+      // Admins are promoted by hand in the Firebase console, which bypasses rules.
+      allow create: if request.auth != null && request.auth.uid == userId &&
+        request.resource.data.keys().hasOnly(['email', 'displayName', 'photoURL', 'role', 'createdAt']) &&
+        request.resource.data.role == 'user';
+    }
+
+    match /apps/{appId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isDownloadCount() || isAdmin();
+    }
+
+    match /books/{bookId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isDownloadCount() || isAdmin();
+    }
+  }
+}

@@ -141,51 +141,13 @@ Create a `.env.local` file in the project root (see [Environment Variables](#env
 3. **Firestore** → Create database → start in production mode
 4. **Project Settings** → Your apps → copy the Firebase config into `.env.local`
 
-Set Firestore security rules (**Firestore → Rules**):
-
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isAdmin() {
-      return isSignedIn() &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
-    }
-
-    match /users/{userId} {
-      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
-      allow create: if isSignedIn() && request.auth.uid == userId;
-      allow update: if isSignedIn() && request.auth.uid == userId &&
-                       request.resource.data.role == resource.data.role;
-      allow delete: if isAdmin();
-    }
-
-    match /apps/{appId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin();
-    }
-  }
-}
-```
+Firestore security rules live in [`firestore.rules`](./firestore.rules). Publish them with `firebase deploy --only firestore:rules --project <your-project-id>`, or paste the file into **Firestore → Rules**. Test them locally with `pnpm run test:rules` (needs the Firebase CLI and Java).
 
 ### 5. Set up Supabase Storage
 
 1. Go to [supabase.com](https://supabase.com) → create a project
-2. **Storage** → New bucket → name: `app-images` → enable **Public bucket**
-3. **Storage** → Policies → add these policies for `app-images`:
-
-```sql
-CREATE POLICY "Public read"     ON storage.objects FOR SELECT USING (bucket_id = 'app-images');
-CREATE POLICY "Allow uploads"   ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'app-images');
-CREATE POLICY "Allow updates"   ON storage.objects FOR UPDATE USING (bucket_id = 'app-images');
-CREATE POLICY "Allow deletes"   ON storage.objects FOR DELETE USING (bucket_id = 'app-images');
-```
-
+2. **Storage** → New bucket → name: `Veon` → enable **Public bucket**
+3. Set the access policies described in [`supabase/storage-policies.sql`](./supabase/storage-policies.sql)
 4. **Project Settings** → API → copy URL and anon key into `.env.local`
 
 ### 6. Run the development server
@@ -291,7 +253,7 @@ In the add/edit form, enter a repo as `owner/repo` and click **Sync**. It auto-f
 - APK download URL (first `.apk` asset)
 - Changelog (release notes)
 
-Requires a GitHub fine-grained PAT with **Contents: Read-only** permission set as `GITHUB_TOKEN` in `.env.local`.
+Only repositories owned by the account in `lib/release-repo.ts` can be synced. `GITHUB_TOKEN` is optional; if set, use a fine-grained PAT with **Contents: Read-only** limited to the app repositories.
 
 ---
 
