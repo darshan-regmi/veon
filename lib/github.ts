@@ -1,3 +1,5 @@
+import { adminFetch } from "./admin-fetch";
+
 export interface GitHubRelease {
   version: string;
   releaseDate: string;
@@ -8,7 +10,7 @@ export interface GitHubRelease {
 
 export async function getLatestRelease(repo: string): Promise<GitHubRelease | null> {
   try {
-    const res = await fetch(
+    const res = await adminFetch(
       `/api/github/release?repo=${encodeURIComponent(repo)}`
     );
     if (!res.ok) return null;

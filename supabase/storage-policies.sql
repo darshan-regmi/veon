@@ -11,9 +11,13 @@
 --   select policyname, permissive, cmd, roles, qual, with_check
 --   from pg_policies where schemaname = 'storage' and tablename = 'objects';
 
+-- Admin uploads go through app/api/upload-url: it checks the caller's Firebase ID
+-- token and admin role, then signs a URL for one new path with
+-- SUPABASE_SERVICE_ROLE_KEY. The browser uploads with uploadToSignedUrl(), which
+-- needs no `anon` policy.
+
 -- STEP 1: safe now. Stops overwriting and deleting. Admin uploads keep working,
--- because lib/storage.ts only writes new paths (upsert is off).
--- Deploy that code change before running this.
+-- because they only write new paths (upsert is off).
 create policy "veon: no client update" on storage.objects
   as restrictive for update to anon, authenticated
   using (bucket_id <> 'Veon');
@@ -22,11 +26,8 @@ create policy "veon: no client delete" on storage.objects
   as restrictive for delete to anon, authenticated
   using (bucket_id <> 'Veon');
 
--- STEP 2: stops new uploads from the browser, INCLUDING the admin panel's.
--- Do not run until admin uploads go through a server route that
---   1. verifies the caller's Firebase ID token and that users/{uid}.role is "admin",
---   2. returns a signed upload URL made with SUPABASE_SERVICE_ROLE_KEY (server secret),
--- and the client uploads with uploadToSignedUrl().
+-- STEP 2: stops direct uploads from the browser. Run only after the deployed site
+-- has SUPABASE_SERVICE_ROLE_KEY set and an admin upload has succeeded through it.
 --
 -- create policy "veon: no client insert" on storage.objects
 --   as restrictive for insert to anon, authenticated
