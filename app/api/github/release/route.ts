@@ -1,11 +1,12 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { isAllowedRepo } from "@/lib/release-repo";
 
 export async function GET(request: NextRequest) {
   const repo = request.nextUrl.searchParams.get("repo");
 
-  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
-    return NextResponse.json({ error: "Invalid repo format" }, { status: 400 });
+  if (!repo || !isAllowedRepo(repo)) {
+    return NextResponse.json({ error: "Repo not allowed" }, { status: 403 });
   }
 
   const token = process.env.GITHUB_TOKEN;

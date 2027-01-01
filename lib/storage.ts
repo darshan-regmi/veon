@@ -5,7 +5,7 @@ const BUCKET = "Veon";
 export async function uploadImage(file: File, path: string): Promise<string> {
   const { error } = await supabase.storage
     .from(BUCKET)
-    .upload(path, file, { upsert: true });
+    .upload(path, file);
 
   if (error) throw new Error(error.message);
 
